@@ -126,7 +126,12 @@ def open_dataset(
                 previous = gdal.GetThreadLocalConfigOption(option)
                 gdal.SetThreadLocalConfigOption(option, value)
                 stack.callback(gdal.SetThreadLocalConfigOption, option, previous)
-            dataset = ogr.GetDriverByName("GPKG").Open(str(path), update=False)
+            dataset = gdal.OpenEx(
+                str(path),
+                gdal.OF_VECTOR | gdal.OF_READONLY | gdal.OF_VERBOSE_ERROR,
+                allowed_drivers=["GPKG"],
+                open_options=["LIST_ALL_TABLES=NO"],
+            )
             if dataset is not None:
                 stack.callback(
                     dataset.Close if hasattr(dataset, "Close") else dataset.Destroy

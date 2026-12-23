@@ -49,16 +49,23 @@ def _standard_rtree(name, sql):
 
 
 def _check_catalog(db):
-    # table_list and table_xinfo can connect virtual tables. Only introspect
-    # known ordinary declarations until every virtual declaration is screened.
+    # table_list also prepares queries against views to discover their columns.
+    # Introspect only ordinary table declarations and recognize RTree backing names directly.
     trees = set()
     columns = {}
     foreign_tables = set()
+    views = set()
     for name, kind, sql in db.execute(
         "SELECT name,type,sql FROM main.sqlite_schema WHERE type IN ('table','view')"
     ):
         if kind == "view":
-            raise SchemaPolicyError(f"Views are not supported: {name}")
+            key = _key(name)
+            if key.startswith(("gpkg_", "gpkgext_")):
+                raise SchemaPolicyError(
+                    f"GeoPackage metadata must not be a view: {name}"
+                )
+            views.add(key)
+            continue
         if not re.match(r"CREATE\s+TABLE\s", sql, flags=re.IGNORECASE | re.ASCII):
             if not _standard_rtree(name, sql):
                 raise SchemaPolicyError(f"Unsupported table declaration: {name}")
@@ -70,25 +77,21 @@ def _check_catalog(db):
             raise SchemaPolicyError(
                 f"Generated or hidden columns are not supported: {name}"
             )
-        columns[_key(name)] = {_key(field[1]) for field in fields}
+        key = _key(name)
+        if not key.startswith("sqlite_"):
+            columns[key] = {_key(field[1]) for field in fields}
         foreign_tables.update(
             _key(row[2])
             for row in db.execute(f"PRAGMA main.foreign_key_list({literal})")
         )
 
+    backing_suffixes = ("_node", "_rowid", "_parent")
     for tree in trees:
-        # Missing backing tables are reported by the RTree validators. A
-        # backing name that resolves to another virtual table is not safe.
-        if any(tree + suffix in trees for suffix in ("_node", "_rowid", "_parent")):
-            raise SchemaPolicyError("RTree backing tables must be ordinary tables")
-    for _, name, kind, *_ in db.execute("PRAGMA main.table_list"):
-        key = _key(name)
-        if kind == "virtual" and key in trees:
-            continue
-        if kind == "shadow" or key.startswith("sqlite_"):
-            columns.pop(key, None)
-        elif kind != "table" or key not in columns:
-            raise SchemaPolicyError(f"Unsupported table type: {name}")
+        for suffix in backing_suffixes:
+            backing = tree + suffix
+            if backing in trees:
+                raise SchemaPolicyError("RTree backing tables must be ordinary tables")
+            columns.pop(backing, None)
 
     if not {"gpkg_spatial_ref_sys", "gpkg_contents"} <= columns.keys():
         raise SchemaPolicyError(
@@ -100,6 +103,12 @@ def _check_catalog(db):
     for (table,) in db.execute("SELECT table_name FROM main.gpkg_contents NOT INDEXED"):
         if _key(table) not in columns:
             raise SchemaPolicyError("gpkg_contents must reference an ordinary table")
+    if views and "gpkgext_relations" in columns:
+        for (table,) in db.execute(
+            "SELECT mapping_table_name FROM main.gpkgext_relations NOT INDEXED"
+        ):
+            if _key(table) in views:
+                raise SchemaPolicyError("Relationship mapping tables must not be views")
     expected_trees = set()
     if "gpkg_geometry_columns" in columns:
         for table, column in db.execute(
@@ -120,6 +129,12 @@ def _check_catalog(db):
         raise SchemaPolicyError(
             "RTree does not correspond to GeoPackage spatial metadata"
         )
+    if any(
+        tree + suffix in views
+        for tree in expected_trees
+        for suffix in ("", *backing_suffixes)
+    ):
+        raise SchemaPolicyError("RTree indexes and backing tables must not be views")
 
 
 def check_schema(path):

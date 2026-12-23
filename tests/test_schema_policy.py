@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from osgeo import gdal, ogr
+from osgeo import gdal
 
 from geopackage_validator import generate, utils
 from geopackage_validator.validate import validate
@@ -16,7 +16,23 @@ ORDINARY = Path("tests/data/test_allcorrect.gpkg")
 @pytest.mark.parametrize(
     "change,reason",
     [
-        ("CREATE VIEW summary AS SELECT 1 AS total", "Views"),
+        ("CREATE VIEW gpkg_metadata AS SELECT 1 AS id", "must not be a view"),
+        (
+            "CREATE VIEW summary AS SELECT 1 AS total;"
+            "UPDATE gpkg_contents SET table_name='summary';",
+            "ordinary table",
+        ),
+        (
+            "CREATE VIEW summary AS SELECT 1 AS geom;"
+            "UPDATE gpkg_geometry_columns SET table_name='summary';",
+            "stored column",
+        ),
+        (
+            "CREATE VIEW summary AS SELECT 1 AS total;"
+            "CREATE TABLE gpkgext_relations(mapping_table_name TEXT);"
+            "INSERT INTO gpkgext_relations VALUES ('summary');",
+            "Relationship mapping tables must not be views",
+        ),
         ("CREATE VIRTUAL TABLE boxes USING rtree(id,low,high)", "Unsupported table"),
         (
             "CREATE VIRTUAL TABLE rtree_other_geom USING rtree(id,minx,maxx,miny,maxy)",
@@ -50,16 +66,35 @@ def test_commands_reject_schema_before_gdal(tmp_path, monkeypatch, change, reaso
     path = tmp_path / "sample.gpkg"
     shutil.copyfile(ORDINARY, path)
     with closing(sqlite3.connect(path)) as db:
-        db.execute(change)
-        db.commit()
+        db.executescript(change)
 
-    monkeypatch.setattr(ogr, "GetDriverByName", lambda _: pytest.fail("GDAL reached"))
+    monkeypatch.setattr(gdal, "OpenEx", lambda *a, **kw: pytest.fail("GDAL reached"))
     errors, checks, success = validate(path, validations="RQ2")
     assert not success and checks is None
     assert reason in errors[0]["locations"][0]
     with pytest.raises(generate.GeneratorError) as exc:
         generate.generate_definitions_for_path(path)
     assert reason in exc.value.trace[0]
+
+
+def test_unreferenced_view_is_only_reported_by_rq4(tmp_path):
+    path = tmp_path / "sample.gpkg"
+    shutil.copyfile(ORDINARY, path)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE VIEW summary AS SELECT total FROM absent")
+
+    with utils.open_dataset(path) as ds:
+        assert all(layer.GetName() != "summary" for layer in ds)
+    results, checks, success = validate(path, validations="RQ2")
+    assert success and checks == ["RQ2"] and not results
+    results, checks, success = validate(path, validations="RQ2,RQ4")
+    assert not success and checks == ["RQ2", "RQ4"]
+    assert [(r["validation_code"], r["locations"]) for r in results] == [
+        ("RQ4", ["Found view: summary"])
+    ]
+    assert generate.generate_definitions_for_path(
+        path
+    ) == generate.generate_definitions_for_path(ORDINARY)
 
 
 def test_gdal_policy_lifetime():
@@ -86,11 +121,7 @@ def test_unverified_gdal_policy_fails_closed(monkeypatch):
     previous = gdal.GetThreadLocalConfigOption(option)
     closed = []
 
-    class UnverifiedDriver:
-        def Open(self, path, update):
-            assert gdal.GetThreadLocalConfigOption(option) == "trusted_schema=OFF"
-            return self
-
+    class UnverifiedDataset:
         def ExecuteSQL(self, sql):
             assert sql == "PRAGMA trusted_schema"
             return None
@@ -98,7 +129,14 @@ def test_unverified_gdal_policy_fails_closed(monkeypatch):
         def Close(self):
             closed.append(True)
 
-    monkeypatch.setattr(ogr, "GetDriverByName", lambda _: UnverifiedDriver())
+    def open_unverified(path, flags, *, allowed_drivers, open_options):
+        assert gdal.GetThreadLocalConfigOption(option) == "trusted_schema=OFF"
+        assert not flags & gdal.OF_UPDATE
+        assert allowed_drivers == ["GPKG"]
+        assert open_options == ["LIST_ALL_TABLES=NO"]
+        return UnverifiedDataset()
+
+    monkeypatch.setattr(gdal, "OpenEx", open_unverified)
     with pytest.raises(generate.GeneratorError) as exc:
         generate.generate_definitions_for_path(ORDINARY)
     assert exc.value.trace == ["GDAL cannot verify trusted_schema"]

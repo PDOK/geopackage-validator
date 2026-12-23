@@ -177,10 +177,12 @@ is not modified or replaced until the command finishes. Do not rely on SQLite si
 `/vsis3/` and `/vsicurl/` inputs are downloaded in full to a private temporary directory, so allow
 temporary disk space for one full copy when using those paths.
 
-Views (even when RQ4 is not selected), generated or hidden columns, and virtual tables other than
-standard five-column GeoPackage RTree indexes are rejected before validation or definition generation.
-Contents and geometry metadata must reference ordinary tables and stored geometry columns. This
-policy does not sandbox native libraries: isolate untrusted-file processing from credentials,
+Unreferenced views are not read as data sources. Validation reports their presence if RQ4 is
+selected (including by default); definition generation ignores them. Views cannot stand in for
+GeoPackage metadata tables, data tables, relationship mappings, or RTree storage. Generated or
+hidden columns and virtual tables other than standard five-column GeoPackage RTree indexes are
+rejected before validation or definition generation. This policy does not sandbox native libraries:
+isolate untrusted-file processing from credentials,
 writable shared paths and unnecessary network access, and enforce service-level resource limits.
 Python callers using the low-level `open_dataset` or `get_datasource_for_path` helpers must
 use `with ... as dataset:` and finish all dataset operations within that context.
