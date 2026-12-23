@@ -13,6 +13,7 @@ The PDOK geopackage validator is used by [PDOK](https://www.pdok.nl/). PDOK is p
 
 > **Security notice:** This tool checks a GeoPackage's structure and compliance with the selected validation rules.
 > Passing validation does not mean the file is safe to open or process. Treat files from untrusted sources accordingly.
+> See the [GDAL security guide](https://gdal.org/en/stable/user/security.html) for more detailed security considerations.
 
 ## Table of Contents
 

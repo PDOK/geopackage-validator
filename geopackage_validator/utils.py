@@ -65,13 +65,13 @@ def open_dataset(
     def silence_gdal():
         if error_handler is None:
             warnings.warn("cannot silence gdal without error handler")
-            yield
-            return
-        gdal.PopErrorHandler()
+        else:
+            gdal.PopErrorHandler()
         try:
             yield
         finally:
-            gdal.PushErrorHandler(error_handler)
+            if error_handler is not None:
+                gdal.PushErrorHandler(error_handler)
 
     with ExitStack() as stack:
         try:
@@ -81,6 +81,7 @@ def open_dataset(
                 stack.callback(gdal.PopErrorHandler)
             for option, value in (
                 ("OGR_SQLITE_PRAGMA", "trusted_schema=OFF"),
+                # The GeoPackage driver initializes its built-in SpatiaLite separately.
                 ("OGR_SQLITE_LOAD_EXTENSIONS", ""),
                 ("OGR_SQLITE_ALLOW_EXTERNAL_ACCESS", "NO"),
             ):
