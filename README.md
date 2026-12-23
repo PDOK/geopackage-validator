@@ -11,6 +11,9 @@ The PDOK geopackage validator is used by [PDOK](https://www.pdok.nl/). PDOK is p
   - [OGC GeoPackage 1.2 Conformance Test Suite](https://github.com/opengeospatial/ets-gpkg12)
 - [validate_gpkg.py](https://github.com/OSGeo/gdal/blob/master/swig/python/gdal-utils/osgeo_utils/samples/validate_gpkg.py) (part of gdal repo)
 
+> **Security notice:** This tool checks a GeoPackage's structure and compliance with the selected validation rules.
+> Passing validation does not mean the file is safe to open or process. Treat files from untrusted sources accordingly.
+
 ## Table of Contents
 
 - [geopackage-validator](#pdok-geopackage-validator)
