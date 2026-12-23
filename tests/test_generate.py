@@ -8,9 +8,10 @@ def test_generate_definitions_for_path_with_broken_gpkg_raises_generator_error()
         generate.generate_definitions_for_path("tests/data/test_broken_geopackage.gpkg")
 
     assert str(exc_info.value) == "Could not open gpkg."
-    assert exc_info.value.trace == [
+    assert (
         "At least one of the required GeoPackage tables, gpkg_spatial_ref_sys or gpkg_contents, is missing"
-    ]
+        in exc_info.value.trace
+    )
 
 
 def test_generate_definitions_for_path_with_correct_gpkg():

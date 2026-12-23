@@ -1,10 +1,9 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.geometry_empty_check import (
     EmptyGeometryValidator,
 )
 
 
-def test_with_gpkg_empty():
+def test_with_gpkg_empty(open_dataset):
     dataset = open_dataset("tests/data/test_geometry_empty.gpkg")
     result = list(EmptyGeometryValidator(dataset).check())
     assert len(result) == 1
@@ -14,7 +13,7 @@ def test_with_gpkg_empty():
     )
 
 
-def test_with_gpkg_null():
+def test_with_gpkg_null(open_dataset):
     dataset = open_dataset("tests/data/test_geometry_null.gpkg")
     result = list(EmptyGeometryValidator(dataset).check())
     assert len(result) == 1
@@ -24,7 +23,7 @@ def test_with_gpkg_null():
     )
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     result = list(EmptyGeometryValidator(dataset).check())
     assert len(result) == 0

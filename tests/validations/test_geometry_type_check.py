@@ -1,4 +1,4 @@
-from geopackage_validator.utils import open_dataset, dataset_geometry_tables
+from geopackage_validator.utils import dataset_geometry_tables
 from geopackage_validator.validations.geometry_type_check import (
     query_geometry_types,
     aggregate,
@@ -36,7 +36,7 @@ def test_invalid_geometry_type_aggregate():
     assert len(results[keys[1]]["rowid_list"]) == 3
 
 
-def test_rq3_with_gpkg():
+def test_rq3_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_geometry_type.gpkg")
     checks = list(query_geometry_types(dataset))
     assert len(checks) == 1
@@ -44,13 +44,13 @@ def test_rq3_with_gpkg():
     assert checks[0][1] == "COMPOUNDCURVE"
 
 
-def test_rq3_with_gpkg_allcorrect():
+def test_rq3_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_geometry_types(dataset))
     assert len(checks) == 0
 
 
-def test_rq14_with_gpkg_geometry_type_valid_check():
+def test_rq14_with_gpkg_geometry_type_valid_check(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     geometry_type_names = dataset_geometry_tables(dataset)
     result = GpkgGeometryTypeNameValidator(dataset).gpkg_geometry_valid_check(
@@ -59,7 +59,7 @@ def test_rq14_with_gpkg_geometry_type_valid_check():
     assert len(result) == 0
 
 
-def test_rq14_with_gpkg_geometry_type_invalid_check():
+def test_rq14_with_gpkg_geometry_type_invalid_check(open_dataset):
     dataset = open_dataset("tests/data/test_geometry_type.gpkg")
     geometry_type_names = dataset_geometry_tables(dataset)
     result = GpkgGeometryTypeNameValidator(dataset).gpkg_geometry_valid_check(
@@ -72,13 +72,15 @@ def test_rq14_with_gpkg_geometry_type_invalid_check():
     )
 
 
-def test_rq15_with_gpkg_geometry_type_equals_gpkg_definition_valid_check():
+def test_rq15_with_gpkg_geometry_type_equals_gpkg_definition_valid_check(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     result = list(GeometryTypeEqualsGpkgDefinitionValidator(dataset).check())
     assert len(result) == 0
 
 
-def test_rq15_with_gpkg_geometry_type_equals_gpkg_definition_invalid_check():
+def test_rq15_with_gpkg_geometry_type_equals_gpkg_definition_invalid_check(
+    open_dataset,
+):
     dataset = open_dataset("tests/data/test_geometry_type.gpkg")
     result = list(GeometryTypeEqualsGpkgDefinitionValidator(dataset).check())
     assert len(result) == 1

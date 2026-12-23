@@ -1,4 +1,3 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.rtree_present_check import (
     RTreeExistsValidator,
     query_rtree_presence,
@@ -31,27 +30,30 @@ def test_rtree_absent_one_table():
     )
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_rtree_present_alltables.gpkg")
     checks = list(query_rtree_presence(dataset))
     assert len(checks) == 1
     assert checks[0] == "no table has an rtree index"
 
 
-def test_singletable_with_gpkg():
+def test_singletable_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_rtree_present_single_table.gpkg")
     checks = list(query_rtree_presence(dataset))
     assert len(checks) == 1
     assert checks[0] == "test_rtree_present_single_table"
 
 
-def test_rtrees_query_has_no_result_on_table__with_no_geometry():
-    dataset = open_dataset("tests/data/test_correct_attribute.gpkg")
-    checks = list(query_rtree_presence(dataset))
-    assert len(checks) == 0
+def test_rtrees_query_has_no_result_on_table__with_no_geometry(open_dataset):
+    dataset = open_dataset("tests/data/test_correct_attribute_with_many_to_many.gpkg")
+    # Only the two feature tables lack registered indexes; test_attributes does not need one.
+    assert set(query_rtree_presence(dataset)) == {
+        "test_allcorrect_a",
+        "test_allcorrect_b",
+    }
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_rtree_presence(dataset))
     assert len(checks) == 0

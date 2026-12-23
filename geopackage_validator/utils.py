@@ -2,10 +2,9 @@ import json
 import os
 import sys
 import warnings
-from contextlib import contextmanager
-from functools import lru_cache
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import List, Tuple, Iterable, Callable
+from typing import List, Tuple, Iterable, Callable, Iterator
 
 import yaml
 from osgeo import ogr
@@ -56,32 +55,66 @@ class GdalErrorHandler(object):
             self.gdal_error_traces.append(trace)
 
 
-def open_dataset(filename: str = None, error_handler: Callable = None) -> gdal.Dataset:
-    if error_handler is not None:
-        gdal.UseExceptions()
-        gdal.PushErrorHandler(error_handler)
+@contextmanager
+def open_dataset(
+    filename: str, error_handler: Callable = None
+) -> Iterator[gdal.Dataset]:
+    """Open a local or VSI GeoPackage read-only with trusted schema disabled."""
 
     @contextmanager
     def silence_gdal():
         if error_handler is None:
             warnings.warn("cannot silence gdal without error handler")
-            return
-        gdal.PopErrorHandler()
-        yield
-        gdal.PushErrorHandler(error_handler)
+        else:
+            gdal.PopErrorHandler()
+        try:
+            yield
+        finally:
+            if error_handler is not None:
+                gdal.PushErrorHandler(error_handler)
 
-    driver = ogr.GetDriverByName("GPKG")
-
-    dataset = None
-    try:
-        dataset = driver.Open(filename, update=False)
-    except Exception as e:
-        error_handler(gdal.CE_Failure, 0, e.args[0])
-
-    if dataset is not None:
-        dataset.silence_gdal = silence_gdal
-
-    return dataset
+    with ExitStack() as stack:
+        try:
+            if error_handler is not None:
+                gdal.UseExceptions()
+                gdal.PushErrorHandler(error_handler)
+                stack.callback(gdal.PopErrorHandler)
+            for option, value in (
+                ("OGR_SQLITE_PRAGMA", "trusted_schema=OFF"),
+                # The GeoPackage driver initializes its built-in SpatiaLite separately.
+                ("OGR_SQLITE_LOAD_EXTENSIONS", ""),
+                ("OGR_SQLITE_ALLOW_EXTERNAL_ACCESS", "NO"),
+            ):
+                previous = gdal.GetThreadLocalConfigOption(option)
+                gdal.SetThreadLocalConfigOption(option, value)
+                stack.callback(gdal.SetThreadLocalConfigOption, option, previous)
+            dataset = gdal.OpenEx(
+                os.fspath(filename),
+                gdal.OF_VECTOR | gdal.OF_READONLY | gdal.OF_VERBOSE_ERROR,
+                allowed_drivers=["GPKG"],
+                open_options=["LIST_ALL_TABLES=NO"],
+            )
+            if dataset is not None:
+                if hasattr(dataset, "Close"):
+                    stack.callback(dataset.Close)
+                else:
+                    # Older GDAL Dataset bindings expose only the SWIG destructor.
+                    stack.callback(gdal.Dataset.__swig_destroy__, dataset)
+                policy = dataset.ExecuteSQL("PRAGMA trusted_schema")
+                if policy is None:
+                    raise RuntimeError("GDAL cannot verify trusted_schema")
+                try:
+                    if [row.GetField(0) for row in policy] != [0]:
+                        raise RuntimeError("GDAL did not disable trusted_schema")
+                finally:
+                    dataset.ReleaseResultSet(policy)
+                dataset.silence_gdal = silence_gdal
+        except Exception as exc:
+            if error_handler is None:
+                raise
+            error_handler(gdal.CE_Failure, 0, str(exc))
+            dataset = None
+        yield dataset
 
 
 def check_gdal_version():
@@ -91,7 +124,6 @@ def check_gdal_version():
         sys.exit("ERROR: Python bindings of GDAL 1.10 or later required")
 
 
-@lru_cache(None)
 def dataset_geometry_tables(dataset: gdal.Dataset) -> List[Tuple[str, str, str]]:
     """
     Generate a list of geometry type names from the gpkg_geometry_columns table.
@@ -105,6 +137,11 @@ def dataset_geometry_tables(dataset: gdal.Dataset) -> List[Tuple[str, str, str]]
     ]
     dataset.ReleaseResultSet(geometry_type_names_result)
     return geometry_type_names
+
+
+def dataset_layers(dataset: gdal.Dataset) -> Iterator[ogr.Layer]:
+    for index in range(dataset.GetLayerCount()):
+        yield dataset.GetLayer(index)
 
 
 def load_config(file_path):

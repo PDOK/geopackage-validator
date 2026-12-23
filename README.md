@@ -11,6 +11,10 @@ The PDOK geopackage validator is used by [PDOK](https://www.pdok.nl/). PDOK is p
   - [OGC GeoPackage 1.2 Conformance Test Suite](https://github.com/opengeospatial/ets-gpkg12)
 - [validate_gpkg.py](https://github.com/OSGeo/gdal/blob/master/swig/python/gdal-utils/osgeo_utils/samples/validate_gpkg.py) (part of gdal repo)
 
+> **Security notice:** This tool checks a GeoPackage's structure and compliance with the selected validation rules.
+> Passing validation does not mean the file is safe to open or process. Treat files from untrusted sources accordingly.
+> See the [GDAL security guide](https://gdal.org/en/stable/user/security.html) for more detailed security considerations.
+
 ## Table of Contents
 
 - [geopackage-validator](#pdok-geopackage-validator)
@@ -141,7 +145,7 @@ The Geopackage validator support the following Geopackage versions:
 
 This package requires:
 
-- [GDAL](https://gdal.org/) version >= 3.2.1.
+- [GDAL](https://gdal.org/) version >= 3.4, with thread-local configuration and SQLite `trusted_schema` support.
 - [Spatialite](https://www.gaia-gis.it/fossil/libspatialite/index) version >= 5.0.0
 - And python >= 3.8 to run.
 
@@ -169,6 +173,15 @@ docker run -v "$PWD":/gpkg --rm pdok/geopackage-validator validate -t /path/to/g
 
 ## Usage
 
+Both commands open GeoPackages read-only through GDAL, including direct reads through `/vsis3/`
+and `/vsicurl/`. GDAL opens with SQLite trusted schema disabled and does not discover unregistered
+views as layers. Validation reports views if RQ4 is selected (including by default).
+These settings are not a security sandbox. Run the validator in an isolated environment when
+processing untrusted files, with no unnecessary network access, credentials, or shared writable paths.
+
+Python callers using the low-level `open_dataset` or `get_datasource_for_path` helpers must
+use `with ... as dataset:` and finish all dataset operations within that context.
+
 ### RQ8 Validation
 
 To validate RQ8 you have to generate definitions first.
@@ -183,9 +196,9 @@ docker run -v "$PWD":/gpkg --rm pdok/geopackage-validator geopackage-validator g
 Usage: geopackage-validator validate [OPTIONS]
 
   Geopackage validator validating a local file or a file from S3 storage.
-  When the filepath is preceded with '/vsis3' or '/vsicurl' the gdal virtual
-  file system will be used to access the file on S3 and will not be directly
-  downloaded. See https://gdal.org/user/virtual_file_systems.html for
+  When the filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual
+  file system reads the file directly without first downloading a full local copy.
+  See https://gdal.org/user/virtual_file_systems.html for
   further explanation how to use gdal virtual file systems. For convenience
   the gdal vsi environment parameters and optional parameters are provided
   with an S3_ instead of an AWS_ prefix. The AWS_ environment parameters
@@ -325,8 +338,8 @@ Usage: geopackage-validator generate-definitions [OPTIONS]
   Generate table definition for a geopackage on local or S3 storage. Use the
   generated definition JSON or YAML in the validation step by providing the
   table definitions with the --table-definitions-path parameter. When the
-  filepath is preceded with '/vsi' the gdal virtual file system method will
-  be used to access the file on S3 and will not be directly downloaded. See
+  filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual file system
+  reads the file directly without first downloading a full local copy. See
   https://gdal.org/user/virtual_file_systems.html for further explanation.
   For convenience the gdal vsi environment parameters and optional
   parameters are provided with an S3_ instead of an AWS_ prefix. The AWS_

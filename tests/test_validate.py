@@ -127,9 +127,10 @@ def test_validate_all_validations_with_broken_gpkg_throws_gdal_error():
 
     assert len(results) == 1
     print(results)
-    assert results[0]["locations"] == [
+    assert (
         "At least one of the required GeoPackage tables, gpkg_spatial_ref_sys or gpkg_contents, is missing"
-    ]
+        in results[0]["locations"]
+    )
 
 
 def test_validate_all_properly_closes_all_gpkg_connections():

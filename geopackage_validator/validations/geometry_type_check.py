@@ -6,7 +6,7 @@ from geopackage_validator import utils
 
 
 def query_geometry_types(dataset) -> Iterable[Tuple[str, str]]:
-    for layer in dataset:
+    for layer in utils.dataset_layers(dataset):
         if not layer.GetGeometryColumn():
             continue
 

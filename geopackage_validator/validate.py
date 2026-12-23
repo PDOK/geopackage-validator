@@ -86,8 +86,15 @@ def validate(
     utils.check_gdal_version()
 
     errHandler = GdalErrorHandler()
-    dataset = utils.open_dataset(gpkg_path, errHandler.handler)
+    with utils.open_dataset(gpkg_path, errHandler.handler) as dataset:
+        return _validate_dataset(
+            dataset, errHandler, table_definitions_path, validations_path, validations
+        )
 
+
+def _validate_dataset(
+    dataset, errHandler, table_definitions_path, validations_path, validations
+):
     if len(errHandler.gdal_error_traces):
         initial_gdal_traces = [
             errHandler.gdal_error_traces.pop()

@@ -1,7 +1,4 @@
-from geopackage_validator.generate import (
-    generate_definitions_for_path,
-    get_datasource_for_path,
-)
+from geopackage_validator.generate import generate_definitions_for_path
 from geopackage_validator.models import TablesDefinition
 from geopackage_validator.validate import load_table_definitions
 from geopackage_validator.validations.table_definitions_check import (
@@ -188,8 +185,8 @@ def gdal_error_handler_print_err(err_level, err_no, err_msg):
     print(f"GDAL error: err_level: {err_level}\nerr_no: {err_no}\nerr_msg: {err_msg}")
 
 
-def test_table_definitions_check_changed_indexes_and_fks():
-    datasource = get_datasource_for_path(
+def test_table_definitions_check_changed_indexes_and_fks(open_dataset):
+    datasource = open_dataset(
         "tests/data/test_allcorrect_with_indexes_and_fks.gpkg",
         gdal_error_handler_print_err,
     )
@@ -214,8 +211,8 @@ def test_table_definitions_check_changed_indexes_and_fks():
     }
 
 
-def test_table_definitions_check_fk_violation():
-    datasource = get_datasource_for_path(
+def test_table_definitions_check_fk_violation(open_dataset):
+    datasource = open_dataset(
         "tests/data/test_foreign_key_violation.gpkg", gdal_error_handler_print_err
     )
     table_definitions = load_table_definitions(

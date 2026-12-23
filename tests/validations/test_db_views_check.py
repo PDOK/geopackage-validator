@@ -1,4 +1,3 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.db_views_check import (
     ViewsValidator,
     query_db_views,
@@ -15,14 +14,12 @@ def test_oneview():
     assert results[0] == "Found view: view1"
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_db_views.gpkg")
-    checks = list(query_db_views(dataset))
-    assert len(checks) == 1
-    assert checks[0] == "wrong_view"
+    assert list(query_db_views(dataset)) == ["wrong_view"]
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_db_views(dataset))
     assert len(checks) == 0

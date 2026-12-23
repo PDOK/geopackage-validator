@@ -1,12 +1,9 @@
 from osgeo import gdal
 
-from geopackage_validator.utils import (
-    open_dataset,
-    dataset_geometry_tables,
-)
+from geopackage_validator.utils import dataset_geometry_tables
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_geom_columnname.gpkg")
     checks = list(dataset_geometry_tables(dataset))
     assert len(checks) == 3
@@ -18,7 +15,7 @@ def test_with_gpkg():
     assert checks[2][1] == "geometry"
 
 
-def test_with_gdal_error():
+def test_with_gdal_error(open_dataset):
     results = []
 
     # Register GDAL error handler function
@@ -27,18 +24,17 @@ def test_with_gdal_error():
 
     dataset = open_dataset("tests/data/test_gdal_error.gpkg", gdal_error_handler)
 
-    # Since GDAL 3.7 the exceptions work more pythonic
+    raised = False
     try:
         validations = dataset.ExecuteSQL('select rtreecheck("rtree_table_geom");')
         dataset.ReleaseResultSet(validations)
-    except RuntimeError as e:
-        results.append("GDAL_TRY_ERROR")
+    except RuntimeError:
+        raised = True
 
-    assert results[0] == "GDAL_ERROR" or results[0] == "GDAL_TRY_ERROR"
-    assert len(results) == 1
+    assert results == ["GDAL_ERROR"] or (raised and not results)
 
 
-def test_without_gdal_error():
+def test_without_gdal_error(open_dataset):
     results = []
 
     # Register GDAL error handler function
@@ -63,7 +59,7 @@ def do_something_silenced_gdal(dataset):
         gdal.Error(gdal.CE_Warning, 9999, "test warning message")
 
 
-def test_silence_between_gdal_errors():
+def test_silence_between_gdal_errors(open_dataset):
     results = []
 
     # Register GDAL error handler function

@@ -1,6 +1,5 @@
 from typing import List, Tuple
 
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.name_length_check import (
     NameLengthValidator,
     query_names,
@@ -60,7 +59,7 @@ def test_column_name_too_long():
     ]
 
 
-def test_with_long_gpkg():
+def test_with_long_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_namelength.gpkg")
     checks = list(query_names(dataset))
     assert len(checks) == 4
@@ -85,7 +84,7 @@ def test_with_long_gpkg():
     ]
 
 
-def test_names_allcorrect_gpkg():
+def test_names_allcorrect_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_names(dataset))
     assert len(checks) == 3

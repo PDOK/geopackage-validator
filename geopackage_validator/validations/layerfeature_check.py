@@ -6,7 +6,7 @@ from geopackage_validator.validations import validator
 
 
 def query_layerfeature_counts(dataset) -> Iterable[Tuple[str, int, int]]:
-    for layer in dataset:
+    for layer in utils.dataset_layers(dataset):
         layer_name = layer.GetName()
         layer_name_literal = utils.quote_sqlite_string(layer_name)
         data_type = dataset.ExecuteSQL(
