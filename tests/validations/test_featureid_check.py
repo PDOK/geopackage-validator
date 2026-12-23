@@ -1,4 +1,3 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.feature_id_check import (
     FeatureIdValidator,
     query_feature_id,
@@ -15,7 +14,7 @@ def test_invalid_featureid():
     assert results[0] == "Error found in table: table"
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_featureid.gpkg")
     checks = list(query_feature_id(dataset))
     assert len(checks) == 1
@@ -23,7 +22,7 @@ def test_with_gpkg():
     assert checks[0][1] == 0
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_feature_id(dataset))
     assert len(checks) == 1

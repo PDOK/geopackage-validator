@@ -1,14 +1,16 @@
 import json
 import os
+import shutil
 import sys
+import tempfile
 import warnings
-from contextlib import contextmanager
-from functools import lru_cache
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import List, Tuple, Iterable, Callable
+from typing import List, Tuple, Iterable, Callable, Iterator
 
 import yaml
 from osgeo import ogr
+from geopackage_validator.schema_policy import SchemaPolicyError, check_schema
 
 # for backwards compatability (datasource is removed from gdal per 3.10)
 try:
@@ -56,32 +58,95 @@ class GdalErrorHandler(object):
             self.gdal_error_traces.append(trace)
 
 
-def open_dataset(filename: str = None, error_handler: Callable = None) -> gdal.Dataset:
-    if error_handler is not None:
-        gdal.UseExceptions()
-        gdal.PushErrorHandler(error_handler)
+def _stage_input(filename, path):
+    filename = os.fspath(filename)
+    if filename.startswith("/vsi"):
+        if not filename.startswith(("/vsis3/", "/vsicurl/", "/vsimem/")):
+            raise SchemaPolicyError("Unsupported virtual input path")
+        info = gdal.VSIStatL(filename)
+        if info is None:
+            raise OSError("Cannot stat virtual input")
+        handle = gdal.VSIFOpenL(filename, "rb")
+        if not handle:
+            raise OSError("Cannot open virtual input")
+        try:
+            with path.open("xb") as dest:
+                remaining = info.size
+                while remaining > 0:
+                    block = gdal.VSIFReadL(1, min(1024 * 1024, remaining), handle)
+                    if not block:
+                        raise OSError("Incomplete virtual input")
+                    dest.write(block)
+                    remaining -= len(block)
+        finally:
+            gdal.VSIFCloseL(handle)
+    else:
+        if not Path(filename).is_file() or any(
+            os.path.exists(filename + suffix) for suffix in ("-wal", "-journal")
+        ):
+            raise SchemaPolicyError(
+                "Expected a standalone, checkpointed GeoPackage file"
+            )
+        with open(filename, "rb") as src, path.open("xb") as dest:
+            shutil.copyfileobj(src, dest, length=1024 * 1024)
+
+
+@contextmanager
+def open_dataset(
+    filename: str, error_handler: Callable = None
+) -> Iterator[gdal.Dataset]:
+    """Keep the inspected snapshot and mandatory thread-local policy for the entire operation."""
 
     @contextmanager
     def silence_gdal():
         if error_handler is None:
             warnings.warn("cannot silence gdal without error handler")
+            yield
             return
         gdal.PopErrorHandler()
-        yield
-        gdal.PushErrorHandler(error_handler)
+        try:
+            yield
+        finally:
+            gdal.PushErrorHandler(error_handler)
 
-    driver = ogr.GetDriverByName("GPKG")
-
-    dataset = None
-    try:
-        dataset = driver.Open(filename, update=False)
-    except Exception as e:
-        error_handler(gdal.CE_Failure, 0, e.args[0])
-
-    if dataset is not None:
-        dataset.silence_gdal = silence_gdal
-
-    return dataset
+    with ExitStack() as stack:
+        try:
+            if error_handler is not None:
+                gdal.UseExceptions()
+                gdal.PushErrorHandler(error_handler)
+                stack.callback(gdal.PopErrorHandler)
+            directory = stack.enter_context(tempfile.TemporaryDirectory())
+            path = Path(directory).resolve() / "input.gpkg"
+            _stage_input(filename, path)
+            check_schema(path)
+            for option, value in (
+                ("OGR_SQLITE_PRAGMA", "trusted_schema=OFF"),
+                ("OGR_SQLITE_LOAD_EXTENSIONS", ""),
+                ("OGR_SQLITE_ALLOW_EXTERNAL_ACCESS", "NO"),
+            ):
+                previous = gdal.GetThreadLocalConfigOption(option)
+                gdal.SetThreadLocalConfigOption(option, value)
+                stack.callback(gdal.SetThreadLocalConfigOption, option, previous)
+            dataset = ogr.GetDriverByName("GPKG").Open(str(path), update=False)
+            if dataset is not None:
+                stack.callback(
+                    dataset.Close if hasattr(dataset, "Close") else dataset.Destroy
+                )
+                policy = dataset.ExecuteSQL("PRAGMA trusted_schema")
+                if policy is None:
+                    raise SchemaPolicyError("GDAL cannot verify trusted_schema")
+                try:
+                    if [row.GetField(0) for row in policy] != [0]:
+                        raise SchemaPolicyError("GDAL did not disable trusted_schema")
+                finally:
+                    dataset.ReleaseResultSet(policy)
+                dataset.silence_gdal = silence_gdal
+        except Exception as exc:
+            if error_handler is None:
+                raise
+            error_handler(gdal.CE_Failure, 0, str(exc))
+            dataset = None
+        yield dataset
 
 
 def check_gdal_version():
@@ -91,7 +156,6 @@ def check_gdal_version():
         sys.exit("ERROR: Python bindings of GDAL 1.10 or later required")
 
 
-@lru_cache(None)
 def dataset_geometry_tables(dataset: gdal.Dataset) -> List[Tuple[str, str, str]]:
     """
     Generate a list of geometry type names from the gpkg_geometry_columns table.

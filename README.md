@@ -141,7 +141,8 @@ The Geopackage validator support the following Geopackage versions:
 
 This package requires:
 
-- [GDAL](https://gdal.org/) version >= 3.2.1.
+- [GDAL](https://gdal.org/) version >= 3.4, with thread-local configuration and SQLite `trusted_schema` support.
+- Python's `sqlite3` module linked against SQLite >= 3.37.
 - [Spatialite](https://www.gaia-gis.it/fossil/libspatialite/index) version >= 5.0.0
 - And python >= 3.8 to run.
 
@@ -169,6 +170,20 @@ docker run -v "$PWD":/gpkg --rm pdok/geopackage-validator validate -t /path/to/g
 
 ## Usage
 
+Both commands require a standalone, checkpointed GeoPackage. They copy the input to a private
+temporary directory before inspecting its schema with read-only SQLite, with extension loading
+and trusted schema disabled. GDAL reads the same copy with trusted schema disabled. Allow temporary
+disk space for one full copy per operation; `/vsis3/` and `/vsicurl/` inputs are downloaded in full.
+Do not submit a database being written or rely on SQLite sidecars.
+
+Views (even when RQ4 is not selected), generated or hidden columns, and virtual tables other than
+standard five-column GeoPackage RTree indexes are rejected before validation or definition generation.
+Contents and geometry metadata must reference ordinary tables and stored geometry columns. This
+policy does not sandbox native libraries: isolate untrusted-file processing from credentials,
+writable shared paths and unnecessary network access, and enforce service-level resource limits.
+Python callers using the low-level `open_dataset` or `get_datasource_for_path` helpers must
+use `with ... as dataset:` and finish all dataset operations within that context.
+
 ### RQ8 Validation
 
 To validate RQ8 you have to generate definitions first.
@@ -183,9 +198,9 @@ docker run -v "$PWD":/gpkg --rm pdok/geopackage-validator geopackage-validator g
 Usage: geopackage-validator validate [OPTIONS]
 
   Geopackage validator validating a local file or a file from S3 storage.
-  When the filepath is preceded with '/vsis3' or '/vsicurl' the gdal virtual
-  file system will be used to access the file on S3 and will not be directly
-  downloaded. See https://gdal.org/user/virtual_file_systems.html for
+  When the filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual
+  file system downloads a private local copy for schema preflight.
+  See https://gdal.org/user/virtual_file_systems.html for
   further explanation how to use gdal virtual file systems. For convenience
   the gdal vsi environment parameters and optional parameters are provided
   with an S3_ instead of an AWS_ prefix. The AWS_ environment parameters
@@ -325,8 +340,8 @@ Usage: geopackage-validator generate-definitions [OPTIONS]
   Generate table definition for a geopackage on local or S3 storage. Use the
   generated definition JSON or YAML in the validation step by providing the
   table definitions with the --table-definitions-path parameter. When the
-  filepath is preceded with '/vsi' the gdal virtual file system method will
-  be used to access the file on S3 and will not be directly downloaded. See
+  filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual file system
+  downloads a private local copy for schema preflight. See
   https://gdal.org/user/virtual_file_systems.html for further explanation.
   For convenience the gdal vsi environment parameters and optional
   parameters are provided with an S3_ instead of an AWS_ prefix. The AWS_

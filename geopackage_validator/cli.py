@@ -31,8 +31,8 @@ def cli():
     name="validate",
     help=(
         "Geopackage validator validating a local file or a file from S3 storage. When the filepath is preceded with "
-        "'/vsis3' or '/vsicurl' the gdal virtual file system will be used to access the file on S3 and will not be "
-        "directly downloaded. See https://gdal.org/user/virtual_file_systems.html for further explanation how to use "
+        "'/vsis3/' or '/vsicurl/' the GDAL virtual file system downloads a private local copy for schema preflight. "
+        "See https://gdal.org/user/virtual_file_systems.html for further explanation how to use "
         "gdal virtual file systems. For convenience the gdal vsi environment parameters and optional parameters are "
         "provided with an S3_ instead of an AWS_ prefix. The AWS_ environment parameters will also work.\n\n"
         "Examples:\n\n"
@@ -269,8 +269,8 @@ def geopackage_validator_command(
     help=(
         "Generate table definition for a geopackage on local or S3 storage. Use the generated definition JSON or YAML "
         "in the validation step by providing the table definitions with the --table-definitions-path parameter. When "
-        "the filepath is preceded with '/vsi' the gdal virtual file system method will be used to access the file on "
-        "S3 and will not be directly downloaded. See https://gdal.org/user/virtual_file_systems.html for further "
+        "the filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual file system downloads a private "
+        "local copy for schema preflight. See https://gdal.org/user/virtual_file_systems.html for further "
         "explanation. For convenience the gdal vsi environment parameters and optional parameters are provided with "
         "an S3_ instead of an AWS_ prefix. The AWS_ environment parameters will also work.\n\n"
         "Examples:\n\n"

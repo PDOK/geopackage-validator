@@ -1,8 +1,7 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.geometry_dimension_check import query_dimensions
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     expected = [
         ("test_dimensions", "more than two dimensions."),
         ("test_dimensions3", "more than two dimensions."),
@@ -18,7 +17,7 @@ def test_with_gpkg():
     assert checks == expected
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_dimensions(dataset))
     assert len(checks) == 0

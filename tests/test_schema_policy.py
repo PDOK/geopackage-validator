@@ -1,0 +1,115 @@
+import shutil
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from osgeo import gdal, ogr
+
+from geopackage_validator import generate, utils
+from geopackage_validator.validate import validate
+
+
+ORDINARY = Path("tests/data/test_allcorrect.gpkg")
+
+
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ("CREATE VIEW summary AS SELECT 1 AS total", "Views"),
+        ("CREATE VIRTUAL TABLE boxes USING rtree(id,low,high)", "Unsupported table"),
+        (
+            "CREATE VIRTUAL TABLE rtree_other_geom USING rtree(id,minx,maxx,miny,maxy)",
+            "spatial metadata",
+        ),
+        (
+            "CREATE TABLE measurements(x INTEGER, y AS (x+1) STORED)",
+            "Generated or hidden",
+        ),
+        (
+            "CREATE TABLE measurements(x INTEGER, y AS (x+1) VIRTUAL)",
+            "Generated or hidden",
+        ),
+        (
+            "UPDATE gpkg_contents SET table_name='rtree_test_allcorrect_geom'",
+            "ordinary table",
+        ),
+        (
+            "UPDATE gpkg_contents SET table_name='rtree_test_allcorrect_geom_node'",
+            "ordinary table",
+        ),
+        ("UPDATE gpkg_contents SET table_name='absent'", "ordinary table"),
+        (
+            "CREATE TABLE labels(box INTEGER REFERENCES rtree_test_allcorrect_geom(id))",
+            "Foreign keys",
+        ),
+        ("UPDATE gpkg_geometry_columns SET column_name='absent'", "stored column"),
+    ],
+)
+def test_commands_reject_schema_before_gdal(tmp_path, monkeypatch, change, reason):
+    path = tmp_path / "sample.gpkg"
+    shutil.copyfile(ORDINARY, path)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(change)
+        db.commit()
+
+    monkeypatch.setattr(ogr, "GetDriverByName", lambda _: pytest.fail("GDAL reached"))
+    errors, checks, success = validate(path, validations="RQ2")
+    assert not success and checks is None
+    assert reason in errors[0]["locations"][0]
+    with pytest.raises(generate.GeneratorError) as exc:
+        generate.generate_definitions_for_path(path)
+    assert reason in exc.value.trace[0]
+
+
+def test_gdal_policy_lifetime():
+    option = "OGR_SQLITE_PRAGMA"
+    previous = gdal.GetThreadLocalConfigOption(option)
+    gdal.SetThreadLocalConfigOption(option, "trusted_schema=ON")
+    try:
+        with pytest.raises(ValueError, match="caller failed"):
+            with utils.open_dataset(ORDINARY) as ds:
+                assert gdal.GetThreadLocalConfigOption(option) == "trusted_schema=OFF"
+                result = ds.ExecuteSQL("PRAGMA trusted_schema")
+                try:
+                    assert result.GetNextFeature().GetField(0) == 0
+                finally:
+                    ds.ReleaseResultSet(result)
+                raise ValueError("caller failed")
+        assert gdal.GetThreadLocalConfigOption(option) == "trusted_schema=ON"
+    finally:
+        gdal.SetThreadLocalConfigOption(option, previous)
+
+
+def test_unverified_gdal_policy_fails_closed(monkeypatch):
+    option = "OGR_SQLITE_PRAGMA"
+    previous = gdal.GetThreadLocalConfigOption(option)
+    closed = []
+
+    class UnverifiedDriver:
+        def Open(self, path, update):
+            assert gdal.GetThreadLocalConfigOption(option) == "trusted_schema=OFF"
+            return self
+
+        def ExecuteSQL(self, sql):
+            assert sql == "PRAGMA trusted_schema"
+            return None
+
+        def Close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(ogr, "GetDriverByName", lambda _: UnverifiedDriver())
+    with pytest.raises(generate.GeneratorError) as exc:
+        generate.generate_definitions_for_path(ORDINARY)
+    assert exc.value.trace == ["GDAL cannot verify trusted_schema"]
+    assert closed == [True]
+    assert gdal.GetThreadLocalConfigOption(option) == previous
+
+
+def test_virtual_input_is_staged_and_validated():
+    filename = "/vsimem/ordinary.gpkg"
+    gdal.FileFromMemBuffer(filename, ORDINARY.read_bytes())
+    try:
+        assert validate(filename, validations="ALL")[2]
+    finally:
+        gdal.Unlink(filename)

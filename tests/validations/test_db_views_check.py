@@ -1,4 +1,6 @@
-from geopackage_validator.utils import open_dataset
+import pytest
+
+from geopackage_validator.schema_policy import SchemaPolicyError
 from geopackage_validator.validations.db_views_check import (
     ViewsValidator,
     query_db_views,
@@ -15,14 +17,12 @@ def test_oneview():
     assert results[0] == "Found view: view1"
 
 
-def test_with_gpkg():
-    dataset = open_dataset("tests/data/test_db_views.gpkg")
-    checks = list(query_db_views(dataset))
-    assert len(checks) == 1
-    assert checks[0] == "wrong_view"
+def test_with_gpkg(open_dataset):
+    with pytest.raises(SchemaPolicyError, match="Views are not supported: wrong_view"):
+        open_dataset("tests/data/test_db_views.gpkg")
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_db_views(dataset))
     assert len(checks) == 0

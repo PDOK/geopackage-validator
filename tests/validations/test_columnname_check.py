@@ -1,4 +1,3 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.columnname_check import (
     ColumnNameValidator,
     query_columnames,
@@ -42,7 +41,7 @@ def test_lowercasecolumnname_with_capitals():
     )
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_columnname.gpkg")
     checks = list(query_columnames(dataset))
     assert len(checks) == 2
@@ -52,7 +51,7 @@ def test_with_gpkg():
     assert checks[1][1] == "GEOmetry"
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_columnames(dataset))
     assert len(checks) == 2

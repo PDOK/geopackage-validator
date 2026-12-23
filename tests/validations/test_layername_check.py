@@ -1,4 +1,3 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.layername_check import (
     LayerNameValidator,
     query_layernames,
@@ -31,7 +30,7 @@ def test_lowercaselayername_with_capitals():
     )
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_layername.gpkg")
     checks = list(query_layernames(dataset))
     assert len(checks) == 2
@@ -39,7 +38,7 @@ def test_with_gpkg():
     assert checks[1] == "test_ATTRIBUTE_LAYER"
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_layernames(dataset))
     assert len(checks) == 1

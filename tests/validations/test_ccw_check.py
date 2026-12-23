@@ -1,8 +1,7 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.geometry_ccw_check import query_ccw
 
 
-def test_ccw_with_gpkg():
+def test_ccw_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_geometry_valid.gpkg")
     checks = list(query_ccw(dataset))
     assert len(checks) == 1
@@ -11,7 +10,7 @@ def test_ccw_with_gpkg():
     assert checks[0][2] == 1
 
 
-def test_ccw_with_gpkg_allcorrect():
+def test_ccw_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_ccw(dataset))
     assert len(checks) == 0

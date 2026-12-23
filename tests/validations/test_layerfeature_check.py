@@ -1,4 +1,3 @@
-from geopackage_validator.utils import open_dataset
 from geopackage_validator.validations.layerfeature_check import (
     NonEmptyLayerValidator,
     OGRIndexValidator,
@@ -43,7 +42,7 @@ def test_featurecount_index_not_uptodate_ogr_success():
     assert len(results) == 0
 
 
-def test_with_gpkg():
+def test_with_gpkg(open_dataset):
     dataset = open_dataset("tests/data/test_layerfeature.gpkg")
     checks = list(query_layerfeature_counts(dataset))
     assert len(checks) == 1
@@ -52,7 +51,7 @@ def test_with_gpkg():
     assert checks[0][2] == 0
 
 
-def test_with_gpkg_falsenegative():
+def test_with_gpkg_falsenegative(open_dataset):
     dataset = open_dataset("tests/data/test_layerfeature_falsenegative.gpkg")
     checks = list(query_layerfeature_counts(dataset))
     assert len(checks) == 1
@@ -61,7 +60,7 @@ def test_with_gpkg_falsenegative():
     assert checks[0][2] == 0
 
 
-def test_with_gpkg_allcorrect():
+def test_with_gpkg_allcorrect(open_dataset):
     dataset = open_dataset("tests/data/test_allcorrect.gpkg")
     checks = list(query_layerfeature_counts(dataset))
     assert len(checks) == 1

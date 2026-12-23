@@ -1,5 +1,5 @@
 import logging
-from typing import List, Optional, Dict, Tuple
+from typing import List, Optional, Dict, Tuple, ContextManager
 from osgeo import ogr, gdal
 from osgeo.ogr import Layer, Feature
 
@@ -196,7 +196,9 @@ def generate_table_definitions(
     return result
 
 
-def get_datasource_for_path(gpkg_path: str, error_handler=None) -> gdal.Dataset:
+def get_datasource_for_path(
+    gpkg_path: str, error_handler=None
+) -> ContextManager[gdal.Dataset]:
     """Starts the geopackage validation."""
     utils.check_gdal_version()
     return utils.open_dataset(gpkg_path, error_handler)
@@ -206,9 +208,9 @@ def generate_definitions_for_path(
     gpkg_path: str, with_indexes_and_fks: bool = False
 ) -> TablesDefinition:
     error_handler = utils.GdalErrorHandler()
-    dataset = get_datasource_for_path(gpkg_path, error_handler.handler)
-    if dataset is None:
-        raise GeneratorError(
-            "Could not open gpkg.", trace=error_handler.gdal_error_traces
-        )
-    return generate_table_definitions(dataset, with_indexes_and_fks)
+    with get_datasource_for_path(gpkg_path, error_handler.handler) as dataset:
+        if dataset is None:
+            raise GeneratorError(
+                "Could not open gpkg.", trace=error_handler.gdal_error_traces
+            )
+        return generate_table_definitions(dataset, with_indexes_and_fks)
