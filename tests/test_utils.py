@@ -24,15 +24,14 @@ def test_with_gdal_error(open_dataset):
 
     dataset = open_dataset("tests/data/test_gdal_error.gpkg", gdal_error_handler)
 
-    # Since GDAL 3.7 the exceptions work more pythonic
+    raised = False
     try:
         validations = dataset.ExecuteSQL('select rtreecheck("rtree_table_geom");')
         dataset.ReleaseResultSet(validations)
-    except RuntimeError as e:
-        results.append("GDAL_TRY_ERROR")
+    except RuntimeError:
+        raised = True
 
-    assert results[0] == "GDAL_ERROR" or results[0] == "GDAL_TRY_ERROR"
-    assert len(results) == 1
+    assert results == ["GDAL_ERROR"] or (raised and not results)
 
 
 def test_without_gdal_error(open_dataset):

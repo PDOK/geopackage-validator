@@ -84,7 +84,7 @@ def test_unreferenced_view_is_only_reported_by_rq4(tmp_path):
         db.execute("CREATE VIEW summary AS SELECT total FROM absent")
 
     with utils.open_dataset(path) as ds:
-        assert all(layer.GetName() != "summary" for layer in ds)
+        assert all(layer.GetName() != "summary" for layer in utils.dataset_layers(ds))
     results, checks, success = validate(path, validations="RQ2")
     assert success and checks == ["RQ2"] and not results
     results, checks, success = validate(path, validations="RQ2,RQ4")

@@ -133,9 +133,11 @@ def open_dataset(
                 open_options=["LIST_ALL_TABLES=NO"],
             )
             if dataset is not None:
-                stack.callback(
-                    dataset.Close if hasattr(dataset, "Close") else dataset.Destroy
-                )
+                if hasattr(dataset, "Close"):
+                    stack.callback(dataset.Close)
+                else:
+                    # Older GDAL Dataset bindings expose only the SWIG destructor.
+                    stack.callback(gdal.Dataset.__swig_destroy__, dataset)
                 policy = dataset.ExecuteSQL("PRAGMA trusted_schema")
                 if policy is None:
                     raise SchemaPolicyError("GDAL cannot verify trusted_schema")
@@ -173,6 +175,11 @@ def dataset_geometry_tables(dataset: gdal.Dataset) -> List[Tuple[str, str, str]]
     ]
     dataset.ReleaseResultSet(geometry_type_names_result)
     return geometry_type_names
+
+
+def dataset_layers(dataset: gdal.Dataset) -> Iterator[ogr.Layer]:
+    for index in range(dataset.GetLayerCount()):
+        yield dataset.GetLayer(index)
 
 
 def load_config(file_path):
