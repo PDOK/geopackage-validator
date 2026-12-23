@@ -145,7 +145,6 @@ The Geopackage validator support the following Geopackage versions:
 This package requires:
 
 - [GDAL](https://gdal.org/) version >= 3.4, with thread-local configuration and SQLite `trusted_schema` support.
-- Python's `sqlite3` module linked against SQLite >= 3.37.
 - [Spatialite](https://www.gaia-gis.it/fossil/libspatialite/index) version >= 5.0.0
 - And python >= 3.8 to run.
 
@@ -173,20 +172,12 @@ docker run -v "$PWD":/gpkg --rm pdok/geopackage-validator validate -t /path/to/g
 
 ## Usage
 
-Both commands require a standalone, checkpointed GeoPackage. The schema is inspected with read-only
-SQLite, with extension loading and trusted schema disabled. GDAL opens the same file with trusted
-schema disabled. Local files are read in place without copying; callers must ensure that the file
-is not modified or replaced until the command finishes. Do not rely on SQLite sidecars.
-`/vsis3/` and `/vsicurl/` inputs are downloaded in full to a private temporary directory, so allow
-temporary disk space for one full copy when using those paths.
+Both commands open GeoPackages read-only through GDAL, including direct reads through `/vsis3/`
+and `/vsicurl/`. GDAL opens with SQLite trusted schema disabled and does not discover unregistered
+views as layers. Validation reports views if RQ4 is selected (including by default).
+These settings are not a security sandbox. Run the validator in an isolated environment when
+processing untrusted files, with no unnecessary network access, credentials, or shared writable paths.
 
-Unreferenced views are not read as data sources. Validation reports their presence if RQ4 is
-selected (including by default); definition generation ignores them. Views cannot stand in for
-GeoPackage metadata tables, data tables, relationship mappings, or RTree storage. Generated or
-hidden columns and virtual tables other than standard five-column GeoPackage RTree indexes are
-rejected before validation or definition generation. This policy does not sandbox native libraries:
-isolate untrusted-file processing from credentials,
-writable shared paths and unnecessary network access, and enforce service-level resource limits.
 Python callers using the low-level `open_dataset` or `get_datasource_for_path` helpers must
 use `with ... as dataset:` and finish all dataset operations within that context.
 
@@ -205,7 +196,7 @@ Usage: geopackage-validator validate [OPTIONS]
 
   Geopackage validator validating a local file or a file from S3 storage.
   When the filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual
-  file system downloads a private local copy for schema preflight.
+  file system reads the file directly without first downloading a full local copy.
   See https://gdal.org/user/virtual_file_systems.html for
   further explanation how to use gdal virtual file systems. For convenience
   the gdal vsi environment parameters and optional parameters are provided
@@ -347,7 +338,7 @@ Usage: geopackage-validator generate-definitions [OPTIONS]
   generated definition JSON or YAML in the validation step by providing the
   table definitions with the --table-definitions-path parameter. When the
   filepath is preceded with '/vsis3/' or '/vsicurl/' the GDAL virtual file system
-  downloads a private local copy for schema preflight. See
+  reads the file directly without first downloading a full local copy. See
   https://gdal.org/user/virtual_file_systems.html for further explanation.
   For convenience the gdal vsi environment parameters and optional
   parameters are provided with an S3_ instead of an AWS_ prefix. The AWS_

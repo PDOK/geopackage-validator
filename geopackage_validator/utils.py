@@ -1,7 +1,6 @@
 import json
 import os
 import sys
-import tempfile
 import warnings
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -9,7 +8,6 @@ from typing import List, Tuple, Iterable, Callable, Iterator
 
 import yaml
 from osgeo import ogr
-from geopackage_validator.schema_policy import SchemaPolicyError, check_schema
 
 # for backwards compatability (datasource is removed from gdal per 3.10)
 try:
@@ -57,33 +55,11 @@ class GdalErrorHandler(object):
             self.gdal_error_traces.append(trace)
 
 
-def _stage_virtual_input(filename, path):
-    if not filename.startswith(("/vsis3/", "/vsicurl/", "/vsimem/")):
-        raise SchemaPolicyError("Unsupported virtual input path")
-    info = gdal.VSIStatL(filename)
-    if info is None:
-        raise OSError("Cannot stat virtual input")
-    handle = gdal.VSIFOpenL(filename, "rb")
-    if not handle:
-        raise OSError("Cannot open virtual input")
-    try:
-        with path.open("xb") as dest:
-            remaining = info.size
-            while remaining > 0:
-                block = gdal.VSIFReadL(1, min(1024 * 1024, remaining), handle)
-                if not block:
-                    raise OSError("Incomplete virtual input")
-                dest.write(block)
-                remaining -= len(block)
-    finally:
-        gdal.VSIFCloseL(handle)
-
-
 @contextmanager
 def open_dataset(
     filename: str, error_handler: Callable = None
 ) -> Iterator[gdal.Dataset]:
-    """Open with the schema policy; local inputs must not change during the context."""
+    """Open a local or VSI GeoPackage read-only with trusted schema disabled."""
 
     @contextmanager
     def silence_gdal():
@@ -103,21 +79,6 @@ def open_dataset(
                 gdal.UseExceptions()
                 gdal.PushErrorHandler(error_handler)
                 stack.callback(gdal.PopErrorHandler)
-            filename = os.fspath(filename)
-            if filename.startswith("/vsi"):
-                directory = stack.enter_context(tempfile.TemporaryDirectory())
-                path = Path(directory).resolve() / "input.gpkg"
-                _stage_virtual_input(filename, path)
-            else:
-                path = Path(filename).resolve()
-                if not path.is_file() or any(
-                    path.with_name(path.name + suffix).exists()
-                    for suffix in ("-wal", "-journal")
-                ):
-                    raise SchemaPolicyError(
-                        "Expected a standalone, checkpointed GeoPackage file"
-                    )
-            check_schema(path)
             for option, value in (
                 ("OGR_SQLITE_PRAGMA", "trusted_schema=OFF"),
                 ("OGR_SQLITE_LOAD_EXTENSIONS", ""),
@@ -127,7 +88,7 @@ def open_dataset(
                 gdal.SetThreadLocalConfigOption(option, value)
                 stack.callback(gdal.SetThreadLocalConfigOption, option, previous)
             dataset = gdal.OpenEx(
-                str(path),
+                os.fspath(filename),
                 gdal.OF_VECTOR | gdal.OF_READONLY | gdal.OF_VERBOSE_ERROR,
                 allowed_drivers=["GPKG"],
                 open_options=["LIST_ALL_TABLES=NO"],
@@ -140,10 +101,10 @@ def open_dataset(
                     stack.callback(gdal.Dataset.__swig_destroy__, dataset)
                 policy = dataset.ExecuteSQL("PRAGMA trusted_schema")
                 if policy is None:
-                    raise SchemaPolicyError("GDAL cannot verify trusted_schema")
+                    raise RuntimeError("GDAL cannot verify trusted_schema")
                 try:
                     if [row.GetField(0) for row in policy] != [0]:
-                        raise SchemaPolicyError("GDAL did not disable trusted_schema")
+                        raise RuntimeError("GDAL did not disable trusted_schema")
                 finally:
                     dataset.ReleaseResultSet(policy)
                 dataset.silence_gdal = silence_gdal
