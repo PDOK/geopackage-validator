@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import sys
 import tempfile
 import warnings
@@ -58,44 +57,33 @@ class GdalErrorHandler(object):
             self.gdal_error_traces.append(trace)
 
 
-def _stage_input(filename, path):
-    filename = os.fspath(filename)
-    if filename.startswith("/vsi"):
-        if not filename.startswith(("/vsis3/", "/vsicurl/", "/vsimem/")):
-            raise SchemaPolicyError("Unsupported virtual input path")
-        info = gdal.VSIStatL(filename)
-        if info is None:
-            raise OSError("Cannot stat virtual input")
-        handle = gdal.VSIFOpenL(filename, "rb")
-        if not handle:
-            raise OSError("Cannot open virtual input")
-        try:
-            with path.open("xb") as dest:
-                remaining = info.size
-                while remaining > 0:
-                    block = gdal.VSIFReadL(1, min(1024 * 1024, remaining), handle)
-                    if not block:
-                        raise OSError("Incomplete virtual input")
-                    dest.write(block)
-                    remaining -= len(block)
-        finally:
-            gdal.VSIFCloseL(handle)
-    else:
-        if not Path(filename).is_file() or any(
-            os.path.exists(filename + suffix) for suffix in ("-wal", "-journal")
-        ):
-            raise SchemaPolicyError(
-                "Expected a standalone, checkpointed GeoPackage file"
-            )
-        with open(filename, "rb") as src, path.open("xb") as dest:
-            shutil.copyfileobj(src, dest, length=1024 * 1024)
+def _stage_virtual_input(filename, path):
+    if not filename.startswith(("/vsis3/", "/vsicurl/", "/vsimem/")):
+        raise SchemaPolicyError("Unsupported virtual input path")
+    info = gdal.VSIStatL(filename)
+    if info is None:
+        raise OSError("Cannot stat virtual input")
+    handle = gdal.VSIFOpenL(filename, "rb")
+    if not handle:
+        raise OSError("Cannot open virtual input")
+    try:
+        with path.open("xb") as dest:
+            remaining = info.size
+            while remaining > 0:
+                block = gdal.VSIFReadL(1, min(1024 * 1024, remaining), handle)
+                if not block:
+                    raise OSError("Incomplete virtual input")
+                dest.write(block)
+                remaining -= len(block)
+    finally:
+        gdal.VSIFCloseL(handle)
 
 
 @contextmanager
 def open_dataset(
     filename: str, error_handler: Callable = None
 ) -> Iterator[gdal.Dataset]:
-    """Keep the inspected snapshot and mandatory thread-local policy for the entire operation."""
+    """Open with the schema policy; local inputs must not change during the context."""
 
     @contextmanager
     def silence_gdal():
@@ -115,9 +103,20 @@ def open_dataset(
                 gdal.UseExceptions()
                 gdal.PushErrorHandler(error_handler)
                 stack.callback(gdal.PopErrorHandler)
-            directory = stack.enter_context(tempfile.TemporaryDirectory())
-            path = Path(directory).resolve() / "input.gpkg"
-            _stage_input(filename, path)
+            filename = os.fspath(filename)
+            if filename.startswith("/vsi"):
+                directory = stack.enter_context(tempfile.TemporaryDirectory())
+                path = Path(directory).resolve() / "input.gpkg"
+                _stage_virtual_input(filename, path)
+            else:
+                path = Path(filename).resolve()
+                if not path.is_file() or any(
+                    path.with_name(path.name + suffix).exists()
+                    for suffix in ("-wal", "-journal")
+                ):
+                    raise SchemaPolicyError(
+                        "Expected a standalone, checkpointed GeoPackage file"
+                    )
             check_schema(path)
             for option, value in (
                 ("OGR_SQLITE_PRAGMA", "trusted_schema=OFF"),

@@ -106,10 +106,35 @@ def test_unverified_gdal_policy_fails_closed(monkeypatch):
     assert gdal.GetThreadLocalConfigOption(option) == previous
 
 
-def test_virtual_input_is_staged_and_validated():
+def test_local_input_is_opened_in_place(monkeypatch):
+    def unexpected_staging():
+        pytest.fail("Local input must not use a temporary directory")
+
+    monkeypatch.setattr(utils.tempfile, "TemporaryDirectory", unexpected_staging)
+    with utils.open_dataset(ORDINARY) as ds:
+        assert Path(ds.GetDescription()) == ORDINARY.resolve()
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-journal"])
+def test_local_alias_with_sidecar_is_rejected(tmp_path, suffix):
+    path = tmp_path / "input.gpkg"
+    shutil.copyfile(ORDINARY, path)
+    path.with_name(path.name + suffix).touch()
+    alias = tmp_path / "alias.gpkg"
+    alias.symlink_to(path)
+
+    with pytest.raises(utils.SchemaPolicyError, match="standalone, checkpointed"):
+        with utils.open_dataset(alias):
+            pytest.fail("Local input with a sidecar must not open")
+
+
+def test_virtual_input_is_staged_and_cleaned_up():
     filename = "/vsimem/ordinary.gpkg"
     gdal.FileFromMemBuffer(filename, ORDINARY.read_bytes())
     try:
-        assert validate(filename, validations="ALL")[2]
+        with utils.open_dataset(filename) as ds:
+            staged = Path(ds.GetDescription())
+            assert staged.read_bytes() == ORDINARY.read_bytes()
+        assert not staged.exists()
     finally:
         gdal.Unlink(filename)

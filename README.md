@@ -170,11 +170,12 @@ docker run -v "$PWD":/gpkg --rm pdok/geopackage-validator validate -t /path/to/g
 
 ## Usage
 
-Both commands require a standalone, checkpointed GeoPackage. They copy the input to a private
-temporary directory before inspecting its schema with read-only SQLite, with extension loading
-and trusted schema disabled. GDAL reads the same copy with trusted schema disabled. Allow temporary
-disk space for one full copy per operation; `/vsis3/` and `/vsicurl/` inputs are downloaded in full.
-Do not submit a database being written or rely on SQLite sidecars.
+Both commands require a standalone, checkpointed GeoPackage. The schema is inspected with read-only
+SQLite, with extension loading and trusted schema disabled. GDAL opens the same file with trusted
+schema disabled. Local files are read in place without copying; callers must ensure that the file
+is not modified or replaced until the command finishes. Do not rely on SQLite sidecars.
+`/vsis3/` and `/vsicurl/` inputs are downloaded in full to a private temporary directory, so allow
+temporary disk space for one full copy when using those paths.
 
 Views (even when RQ4 is not selected), generated or hidden columns, and virtual tables other than
 standard five-column GeoPackage RTree indexes are rejected before validation or definition generation.
